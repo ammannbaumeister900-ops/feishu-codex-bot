@@ -1,89 +1,105 @@
 # feishu-codex-bot
 
-飞书版 Codex 远程控制台 MVP。服务接收飞书机器人文本消息，解析 `/run` 等命令，在配置白名单项目目录中通过 `tmux` 调用 Codex CLI，并把结果回传飞书。
+Feishu Codex Bot is a small MVP service that receives Feishu bot messages, parses commands, and starts Codex CLI tasks inside whitelisted project directories through `tmux`.
 
-## 功能
+The bot is intended for controlled development and integration use. It does not automatically commit or push code.
 
-- `POST /feishu/events`：飞书事件订阅入口
-- URL verification challenge 校验
-- 普通文本消息处理
-- `allowed_users` 用户白名单
-- `projects` 项目目录白名单
-- 命令：`/help`、`/projects`、`/run <project> <task>`、`/status`、`/log <project>`
-- SQLite 记录任务状态
-- tmux 创建或复用会话
+## Project Structure
 
-## 本地启动
+- `app.py`: FastAPI app, event endpoint, config loading, command dispatch.
+- `feishu_client.py`: Feishu access token and text replies.
+- `command_parser.py`: Bot command parsing and help text.
+- `runner.py`: Codex task startup and task watcher.
+- `session_manager.py`: `tmux` session, command, and log helpers.
+- `security.py`: user, project, and task text checks.
+- `storage.py`: SQLite task records.
+- `config.yaml.example`: safe example configuration.
+- `scripts/check_env.py`: local environment readiness check.
+
+## Install
 
 ```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+```
+
+On Windows PowerShell:
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+## Create `config.yaml`
+
+```bash
 cp config.yaml.example config.yaml
+```
+
+Then edit `config.yaml` and set:
+
+- `feishu.app_id`
+- `feishu.app_secret`
+- `feishu.verification_token`
+- `allowed_users`
+- `projects.<name>.path`
+
+Do not commit `config.yaml`.
+
+## Local Start
+
+```bash
+python scripts/check_env.py
 uvicorn app:app --host 0.0.0.0 --port 8000
 ```
 
-运行环境需要已安装：
+You can also set a custom config path:
 
-- `tmux`
-- `git`
-- `codex` CLI
-
-## 飞书自建应用配置
-
-1. 在飞书开放平台创建自建应用。
-2. 开启「机器人」能力。
-3. 在「事件订阅」中配置请求地址：`https://你的域名/feishu/events`。
-4. 保存事件订阅时，飞书会发送 URL verification，服务会校验 `verification_token` 并返回 `challenge`。
-5. 订阅事件：接收消息事件。
-6. 发布应用，并把机器人加入目标会话。
-7. 把允许使用机器人的用户 `open_id` 写入 `config.yaml` 的 `security.allowed_users`。
-
-## config.yaml 示例
-
-```yaml
-server:
-  host: 0.0.0.0
-  port: 8000
-  public_base_url: https://bot.example.com
-
-feishu:
-  app_id: cli_xxxxxxxxxxxxx
-  app_secret: your_app_secret
-  verification_token: your_event_verification_token
-  encrypt_key: ""
-
-security:
-  allowed_users:
-    - ou_xxxxxxxxxxxxx
-  forbidden_patterns:
-    - "rm -rf"
-    - "sudo"
-    - ".env"
-    - "id_rsa"
-    - "secret"
-    - "private_key"
-
-projects:
-  theme-heat:
-    path: /srv/projects/theme-heat-main
-    tmux_session: codex_theme_heat
-
-storage:
-  sqlite_path: ./data/tasks.sqlite3
+```bash
+CONFIG_PATH=/srv/feishu-codex-bot/config.yaml uvicorn app:app --host 0.0.0.0 --port 8000
 ```
 
-## 使用命令
+## Windows Notes
+
+Windows does not include `tmux` by default. For realistic integration testing, deploy to a Linux server or run the service through WSL2 with `tmux`, `git`, and the Codex CLI installed.
+
+## Feishu App Setup
+
+1. Create a Feishu self-built app.
+2. Enable bot capability.
+3. Configure the event subscription URL, for example `https://bot.example.com/feishu/events`.
+4. Save the event subscription and complete URL verification. The service checks `verification_token` and returns the `challenge`.
+5. Subscribe to message receive events.
+6. Publish the app and add the bot to the target chat.
+7. Add allowed user `open_id` values to `allowed_users` in `config.yaml`.
+
+## Commands
 
 ```text
 /help
 /projects
-/run theme-heat 修复后端启动报错
+/run <project> <task>
 /status
-/log theme-heat
+/log <project>
 ```
 
-## systemd 部署示例
+Example:
+
+```text
+/run theme-heat fix the backend startup error
+```
+
+## Security
+
+- `allowed_users` limits who can use the bot.
+- `projects` is a whitelist. Tasks can only run in configured project paths.
+- `security.blocked_patterns` blocks dangerous task text before execution.
+- The bot does not automatically commit or push code.
+- Keep `feishu.app_secret`, tokens, `.env`, and `config.yaml` out of Git.
+
+## Deploy With systemd
 
 ```ini
 [Unit]
@@ -102,7 +118,7 @@ User=codex
 WantedBy=multi-user.target
 ```
 
-## nginx 反向代理示例
+## nginx Reverse Proxy
 
 ```nginx
 server {
@@ -118,17 +134,3 @@ server {
     }
 }
 ```
-
-## 安全边界
-
-本 MVP 只允许操作 `config.yaml` 中声明的项目目录，并在任务文本中拦截 `rm -rf`、`sudo`、`.env`、密钥文件关键词。生产部署时建议把服务运行在低权限用户下，并把白名单项目目录权限收紧到必要范围。
-
-## 代码结构
-
-- `app.py`：FastAPI 应用、事件入口、配置加载
-- `feishu_client.py`：飞书 access token 获取与消息回复
-- `command_parser.py`：命令解析和帮助文案
-- `runner.py`：Codex 任务启动与后台监控
-- `session_manager.py`：tmux 会话、命令发送、日志读取
-- `security.py`：用户、项目、任务文本安全校验
-- `storage.py`：SQLite 任务记录

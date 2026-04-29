@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 import shlex
 from typing import Any
 
@@ -14,6 +15,13 @@ def start_codex_task(config: Any, store: TaskStore, payload: dict[str, Any]) -> 
     user_id: str = payload["user_id"]
     project, cwd, session = project_config(config, command.project)
     assert_task_safe(config, command.task or "")
+
+    codex_command = config.codex_command
+    if not shutil.which("tmux"):
+        raise RuntimeError("tmux is not available. Run this bot on Linux/WSL2 or install tmux first.")
+    if not shutil.which(codex_command):
+        raise RuntimeError(f"Codex CLI is not available: {codex_command}")
+
     task_id = store.create_task(
         project,
         command.task or "",
@@ -23,10 +31,14 @@ def start_codex_task(config: Any, store: TaskStore, payload: dict[str, Any]) -> 
     )
     ensure_tmux_session(session, cwd)
     marker = f"codex-task-{task_id}"
+    codex_parts = [shlex.quote(codex_command)]
+    if config.codex_model:
+        codex_parts.extend(["-m", shlex.quote(config.codex_model)])
+    codex_parts.append(shlex.quote(command.task or ""))
     tmux_command = (
         f"cd {shlex.quote(str(cwd))} && "
         f"echo '[{marker}] started' && "
-        f"codex {shlex.quote(command.task or '')}; "
+        f"{' '.join(codex_parts)}; "
         f"echo '[{marker}] finished with exit code '$?; "
         f"git status --short; "
         f"git diff --stat"
@@ -37,7 +49,7 @@ def start_codex_task(config: Any, store: TaskStore, payload: dict[str, Any]) -> 
         store.finish_task(task_id, "failed", str(exc))
         raise
     return {
-        "reply": f"任务已开始\n项目：{project}\n任务 ID：{task_id}\ntmux：{session}",
+        "reply": f"Task started\nProject: {project}\nTask ID: {task_id}\ntmux: {session}",
         "task_id": task_id,
         "project": project,
         "session": session,
@@ -68,12 +80,12 @@ async def watch_task_until_finished(
             await client.reply_text(
                 message_id,
                 chat_id,
-                f"任务已结束\n项目：{project}\n状态：{status}\n最近日志：\n{summary[-3000:]}",
+                f"Task finished\nProject: {project}\nStatus: {status}\nRecent log:\n{summary[-3000:]}",
             )
             return
         except Exception as exc:
             store.finish_task(task_id, "failed", str(exc))
-            await client.reply_text(message_id, chat_id, f"任务监控失败：{exc}")
+            await client.reply_text(message_id, chat_id, f"Task watch failed: {exc}")
             return
 
     try:
@@ -81,4 +93,4 @@ async def watch_task_until_finished(
     except Exception as exc:
         summary = str(exc)
     store.finish_task(task_id, "timeout", summary)
-    await client.reply_text(message_id, chat_id, f"任务监控超时\n项目：{project}\n最近日志：\n{summary[-3000:]}")
+    await client.reply_text(message_id, chat_id, f"Task watch timed out\nProject: {project}\nRecent log:\n{summary[-3000:]}")

@@ -5,7 +5,10 @@ from pathlib import Path
 
 
 def run_checked(args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(args, cwd=cwd, text=True, capture_output=True, timeout=30, check=False)
+    try:
+        return subprocess.run(args, cwd=cwd, text=True, capture_output=True, timeout=30, check=False)
+    except FileNotFoundError as exc:
+        raise RuntimeError(f"Command not found: {args[0]}") from exc
 
 
 def ensure_tmux_session(session: str, cwd: Path) -> None:

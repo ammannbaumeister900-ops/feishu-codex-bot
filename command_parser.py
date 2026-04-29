@@ -23,14 +23,14 @@ def parse_command(text: str) -> Command:
     if text.startswith("/run "):
         parts = text.split(maxsplit=2)
         if len(parts) < 3:
-            raise ValueError("用法：/run <project> <task>")
+            raise ValueError("Usage: /run <project> <task>")
         return Command(name="run", project=parts[1], task=parts[2])
-    raise ValueError("未知命令，发送 /help 查看可用命令")
+    raise ValueError("Unknown command. Send /help for available commands.")
 
 
 def help_text() -> str:
     return (
-        "可用命令：\n"
+        "Available commands:\n"
         "/help\n"
         "/projects\n"
         "/run <project> <task>\n"

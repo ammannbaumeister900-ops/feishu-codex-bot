@@ -12,6 +12,10 @@ ENV/
 # Local config and runtime data
 config.yaml
 data/
+*.db
+*.sqlite
+*.sqlite3
+logs/
 .env
 .envrc
 

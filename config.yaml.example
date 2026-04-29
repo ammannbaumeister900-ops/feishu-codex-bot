@@ -1,29 +1,36 @@
 server:
   host: 0.0.0.0
   port: 8000
-  public_base_url: https://example.com
+  public_base_url: https://bot.example.com
 
 feishu:
   app_id: cli_xxxxxxxxxxxxx
-  app_secret: your_app_secret
-  verification_token: your_event_verification_token
+  app_secret: replace_with_app_secret
+  verification_token: replace_with_event_verification_token
   encrypt_key: ""
 
+allowed_users:
+  - ou_xxxxxxxxxxxxx
+
+projects:
+  theme-heat:
+    path: /srv/projects/theme-heat-main
+    default_prompt_prefix: ""
+    tmux_session: codex_theme_heat
+
+codex:
+  command: codex
+  model: ""
+  timeout_seconds: 7200
+
 security:
-  allowed_users:
-    - ou_xxxxxxxxxxxxx
-  forbidden_patterns:
+  blocked_patterns:
     - "rm -rf"
     - "sudo"
     - ".env"
     - "id_rsa"
     - "secret"
     - "private_key"
-
-projects:
-  theme-heat:
-    path: /srv/projects/theme-heat-main
-    tmux_session: codex_theme_heat
 
 storage:
   sqlite_path: ./data/tasks.sqlite3

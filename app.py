@@ -28,9 +28,19 @@ class AppConfig(BaseModel):
     def load(cls) -> "AppConfig":
         path = Path(CONFIG_PATH)
         if not path.exists():
-            raise RuntimeError(f"config file not found: {path}")
+            raise RuntimeError(f"Config file not found: {path}. Copy config.yaml.example to config.yaml first.")
         with path.open("r", encoding="utf-8") as f:
-            return cls(data=yaml.safe_load(f) or {})
+            data = yaml.safe_load(f) or {}
+
+        config = cls(data=data)
+        missing = []
+        if not config.app_id:
+            missing.append("feishu.app_id")
+        if not config.app_secret:
+            missing.append("feishu.app_secret")
+        if missing:
+            raise RuntimeError(f"Missing required config values: {', '.join(missing)}")
+        return config
 
     @property
     def verification_token(self) -> str:
@@ -38,12 +48,17 @@ class AppConfig(BaseModel):
 
     @property
     def allowed_users(self) -> set[str]:
-        return set(self.data.get("security", {}).get("allowed_users", []))
+        return set(self.data.get("allowed_users") or self.data.get("security", {}).get("allowed_users", []))
+
+    @property
+    def blocked_patterns(self) -> list[str]:
+        defaults = ["rm -rf", "sudo", ".env", "id_rsa", "secret", "private_key"]
+        security = self.data.get("security", {})
+        return list(security.get("blocked_patterns") or security.get("forbidden_patterns") or defaults)
 
     @property
     def forbidden_patterns(self) -> list[str]:
-        defaults = ["rm -rf", "sudo", ".env", "id_rsa", "secret", "private_key"]
-        return list(self.data.get("security", {}).get("forbidden_patterns", defaults))
+        return self.blocked_patterns
 
     @property
     def projects(self) -> dict[str, dict[str, str]]:
@@ -60,6 +75,18 @@ class AppConfig(BaseModel):
     @property
     def app_secret(self) -> str:
         return str(self.data.get("feishu", {}).get("app_secret", ""))
+
+    @property
+    def codex_command(self) -> str:
+        return str(self.data.get("codex", {}).get("command", "codex"))
+
+    @property
+    def codex_model(self) -> str:
+        return str(self.data.get("codex", {}).get("model", ""))
+
+    @property
+    def codex_timeout_seconds(self) -> int:
+        return int(self.data.get("codex", {}).get("timeout_seconds", 7200))
 
 
 def extract_text_message(body: dict[str, Any]) -> dict[str, Any] | None:
@@ -119,15 +146,15 @@ async def feishu_events(request: Request, background_tasks: BackgroundTasks):
         if command.name == "help":
             reply = help_text()
         elif command.name == "projects":
-            reply = "可用项目：\n" + "\n".join(f"- {name}" for name in config.projects)
+            reply = "Available projects:\n" + "\n".join(f"- {name}" for name in config.projects)
         elif command.name == "status":
             tasks = store.list_recent(10)
-            reply = "最近任务：\n" + "\n".join(
+            reply = "Recent tasks:\n" + "\n".join(
                 f"#{t['id']} {t['project']} {t['status']} {t['task'][:80]}" for t in tasks
             )
         elif command.name == "log":
             project, _cwd, session = project_config(config, command.project)
-            reply = f"{project} 最近日志：\n{capture_log(session, 100)[-3500:]}"
+            reply = f"{project} recent log:\n{capture_log(session, 100)[-3500:]}"
         elif command.name == "run":
             started = start_codex_task(
                 config,
@@ -151,9 +178,13 @@ async def feishu_events(request: Request, background_tasks: BackgroundTasks):
                 msg["chat_id"],
             )
         else:
-            reply = "未知命令"
+            reply = "Unknown command. Send /help for available commands."
+    except PermissionError as exc:
+        reply = str(exc)
+    except FileNotFoundError as exc:
+        reply = str(exc)
     except Exception as exc:
-        reply = f"执行失败：{exc}"
+        reply = f"Command failed: {exc}"
 
     background_tasks.add_task(safe_reply_text, msg["message_id"], msg["chat_id"], reply)
     if watch_args:
